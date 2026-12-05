@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+build/
+dist/
+
+# Downloaded models and datasets (fetched by `make download`, never committed)
+artifacts/
+
+# Raw benchmark output (summary tables in results/ are committed)
+results/raw/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
