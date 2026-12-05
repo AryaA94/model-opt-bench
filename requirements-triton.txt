@@ -1,0 +1,5 @@
+# Only for the M6 Triton kernel tests, which run on CPU through Triton's
+# interpreter (TRITON_INTERPRET=1). Kept out of requirements.txt so the CPU
+# benchmark environment stays exactly as measured. 3.9.x is the version
+# the CUDA build of torch 2.15.0 requires.
+triton==3.9.0

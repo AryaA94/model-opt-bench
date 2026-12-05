@@ -1,3 +1,9 @@
+import os
+
+# Run the M6 Triton kernel on CPU through Triton's interpreter. Must be set
+# before anything imports triton (torch.compile can), so it lives here.
+os.environ.setdefault("TRITON_INTERPRET", "1")
+
 import pytest
 
 from optbench.manifest import ASSETS
