@@ -382,6 +382,24 @@ What the numbers do **not** show:
   while PyTorch used four. A regression test now checks that four threads
   really execute the kernel.
 
+### GPU kernel in Triton (M6, optional): not run
+
+This machine has no GPU, so **there are no GPU numbers in this repo.** What
+exists:
+
+- [`src/optbench/triton_add_layernorm.py`](src/optbench/triton_add_layernorm.py):
+  the same fused add + LayerNorm as a Triton kernel (one program per row).
+- Its logic is tested on CPU with Triton's interpreter (`TRITON_INTERPRET=1`,
+  [`tests/test_triton_kernel.py`](tests/test_triton_kernel.py)) against
+  unfused PyTorch at the same tolerance as M5. The interpreter checks indexing,
+  masking and reductions; it says nothing about GPU speed.
+- [`notebooks/m6_triton_colab.ipynb`](notebooks/m6_triton_colab.ipynb): a
+  Colab notebook that checks correctness on the GPU and benchmarks unfused
+  PyTorch, `torch.compile` and the Triton kernel, reporting effective
+  bandwidth against the GPU's published peak. Colab assigns different GPUs in
+  different sessions; the notebook prints the model, and results from two
+  GPUs must not be compared.
+
 ## Limitations
 
 - **One machine, a VM.** All numbers come from a 4-core cloud VM whose CPU has
@@ -401,6 +419,8 @@ What the numbers do **not** show:
 - **INT8 results are AMX-specific.** The large static-INT8 speedup depends on
   AMX-INT8 hardware (shown in `results/m3_isa.md`); it does not carry over to
   CPUs without it.
+- **No GPU results.** M6 is written and its logic is tested in Triton's CPU
+  interpreter, but it has not been run on a GPU.
 - **One fused operator, float32, CPU only.** No backward pass, no half
   precision, and it is not plugged into DistilBERT (where add + LayerNorm is
   about 2 % of eager time, so whole-model gains would be small).

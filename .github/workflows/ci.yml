@@ -16,7 +16,9 @@ jobs:
       - name: Install pinned dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements.txt -r requirements-triton.txt
           pip install -e .
       - name: Correctness tests (no downloads, no benchmarks)
+        # Includes building the C++ extension (g++ is on the runner) and running
+        # the Triton kernel through Triton's CPU interpreter.
         run: python -m pytest -q -m "not data"
