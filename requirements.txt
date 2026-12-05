@@ -10,3 +10,4 @@ pillow==13.0.0
 numpy==2.5.5
 matplotlib==3.11.2
 pytest==9.2.0
+ninja==1.13.0  # builds the C++ extension in M5
