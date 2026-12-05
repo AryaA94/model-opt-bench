@@ -124,43 +124,73 @@ def time_fn(fn: Callable[[], object], warmup: int, iters: int,
     return times
 
 
+def _make_call(model, inputs):
+    if isinstance(inputs, dict):
+        def call():
+            with torch.inference_mode():
+                return model(**inputs)
+    else:
+        def call():
+            with torch.inference_mode():
+                return model(*inputs)
+    return call
+
+
+def compare(models: dict[str, Callable], make_inputs: Callable[[int], dict | tuple],
+            batch_sizes=DEFAULT_BATCH_SIZES, threads: int = DEFAULT_THREADS,
+            warmup: int = DEFAULT_WARMUP, iters: int = DEFAULT_ITERS,
+            repeats: int = 1) -> dict[str, list[Stats]]:
+    """Benchmark several model variants on identical inputs, interleaved.
+
+    Order: for each repeat, for each batch size, every variant in turn. On a
+    noisy machine this matters: if variant A ran for five minutes and then
+    variant B, a slowdown of the machine in between would look like a
+    difference between A and B. Interleaving gives both the same conditions.
+
+    ``make_inputs(batch_size)`` returns a tuple of positional inputs or a dict of
+    keyword inputs; inputs are built once per batch size, outside the timer.
+    Returns {variant: [Stats per batch size]}; each Stats pools all repeats and
+    keeps every repeat's median for the run-to-run spread.
+    """
+    torch.set_num_threads(threads)
+    for m in models.values():
+        if isinstance(m, torch.nn.Module):
+            m.eval()
+    inputs = {bs: make_inputs(bs) for bs in batch_sizes}
+    times: dict[str, dict[int, list[list[float]]]] = {
+        name: {bs: [] for bs in batch_sizes} for name in models}
+    for _ in range(repeats):
+        for bs in batch_sizes:
+            for name, model in models.items():
+                times[name][bs].append(time_fn(_make_call(model, inputs[bs]), warmup, iters))
+    return {
+        name: [summarize([t for rep in per_bs[bs] for t in rep], bs,
+                         per_bs[bs] if repeats > 1 else None) for bs in batch_sizes]
+        for name, per_bs in times.items()
+    }
+
+
 def benchmark(model: torch.nn.Module, make_inputs: Callable[[int], dict | tuple],
               batch_sizes=DEFAULT_BATCH_SIZES, threads: int = DEFAULT_THREADS,
               warmup: int = DEFAULT_WARMUP, iters: int = DEFAULT_ITERS,
               repeats: int = 1) -> list[Stats]:
-    """Benchmark ``model`` at each batch size.
-
-    ``make_inputs(batch_size)`` returns either a tuple of positional inputs or a
-    dict of keyword inputs. Inputs are built once per batch size, outside the
-    timed region, so only the forward pass is timed.
+    """Benchmark one model at each batch size (see ``compare`` for details).
 
     With ``repeats > 1`` the whole sweep over batch sizes is run that many
     times, interleaved (1, 8, 32, 1, 8, 32, ...), so slow drift in the machine
-    shows up as spread between repeats instead of biasing one batch size. The
-    reported statistics pool all repeats' timings; each repeat's median is kept
-    so the run-to-run spread can be reported.
+    shows up as spread between repeats instead of biasing one batch size.
     """
-    torch.set_num_threads(threads)
-    model.eval()
-    calls = {}
-    for bs in batch_sizes:
-        inputs = make_inputs(bs)
-        if isinstance(inputs, dict):
-            def call(inputs=inputs):
-                with torch.inference_mode():
-                    return model(**inputs)
-        else:
-            def call(inputs=inputs):
-                with torch.inference_mode():
-                    return model(*inputs)
-        calls[bs] = call
-    per_repeat: dict[int, list[list[float]]] = {bs: [] for bs in batch_sizes}
-    for _ in range(repeats):
-        for bs in batch_sizes:
-            per_repeat[bs].append(time_fn(calls[bs], warmup, iters))
-    return [summarize([t for rep in per_repeat[bs] for t in rep], bs,
-                      per_repeat[bs] if repeats > 1 else None)
-            for bs in batch_sizes]
+    return compare({"model": model}, make_inputs, batch_sizes, threads, warmup,
+                   iters, repeats)["model"]
+
+
+def speedup(base: Stats, other: Stats) -> tuple[float, bool]:
+    """Return (base median / other median, whether the difference is larger than
+    the run-to-run spread of either row). A speedup inside the spread is not a
+    measurable difference on this machine."""
+    ratio = base.median_ms / other.median_ms
+    noise = 1 + max(base.spread_pct, other.spread_pct) / 100
+    return ratio, (ratio > noise or ratio < 1 / noise)
 
 
 # ------------------------------------------------------- inputs per workload

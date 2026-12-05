@@ -134,3 +134,30 @@ def test_spread_pct():
     assert s.repeat_medians_ms == pytest.approx([10.0, 12.0])
     assert s.spread_pct == pytest.approx(20.0)
     assert bench.summarize([0.01], 1).spread_pct == 0.0
+
+
+def test_compare_interleaves_variants_within_each_repeat():
+    order = []
+
+    class Tag(torch.nn.Module):
+        def __init__(self, tag):
+            super().__init__()
+            self.tag = tag
+
+        def forward(self, x):
+            order.append((self.tag, x.shape[0]))
+            return x
+
+    res = bench.compare({"a": Tag("a"), "b": Tag("b")}, lambda bs: (torch.zeros(bs, 2),),
+                        batch_sizes=(1, 4), threads=1, warmup=0, iters=1, repeats=2)
+    assert order == [("a", 1), ("b", 1), ("a", 4), ("b", 4)] * 2
+    assert set(res) == {"a", "b"} and [s.batch_size for s in res["a"]] == [1, 4]
+
+
+def test_speedup_inside_noise_is_not_significant():
+    base = bench.summarize([0.010] * 4, 1, repeats=[[0.010] * 2, [0.012] * 2])  # 20 % spread
+    fast = bench.summarize([0.009] * 4, 1, repeats=[[0.009] * 2, [0.009] * 2])
+    ratio, significant = bench.speedup(base, fast)
+    assert ratio == pytest.approx(0.010 / 0.009) and not significant
+    much_faster = bench.summarize([0.002] * 4, 1, repeats=[[0.002] * 2, [0.002] * 2])
+    assert bench.speedup(base, much_faster) == (pytest.approx(5.0), True)
