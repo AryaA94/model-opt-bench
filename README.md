@@ -8,8 +8,8 @@ measured on **one 4-core cloud virtual machine** (details in
 [`docs/environment.md`](docs/environment.md)), not on production or datacenter
 hardware.
 
-> Status: work in progress. Milestone 0 (setup) is done; results sections are
-> filled in as each milestone lands.
+> Status: work in progress. Milestones 0 (setup) and 1 (benchmark harness) are
+> done; results sections are filled in as each milestone lands.
 
 ## Quickstart
 
@@ -42,16 +42,40 @@ fetches each file from a fixed revision and checks its size and SHA-256
 ## Repository layout
 
 ```
-src/optbench/   library code (download, workloads, envinfo, smoke)
+src/optbench/   library code (download, workloads, envinfo, smoke, bench)
 tests/          pytest suite; tests marked `data` need `make download`
 docs/           environment record and methodology notes
+results/        generated result tables (raw JSON under results/raw/ is git-ignored)
 .github/        CI: correctness tests only, no downloads or benchmarks
 ```
 
 ## Results
 
-Added from Milestone 1 onward. Every number will come from a command listed
-next to it.
+Every table below is produced by the command above it and was measured on the
+machine in [`docs/environment.md`](docs/environment.md). How it is measured:
+[`docs/methodology.md`](docs/methodology.md).
+
+### FP32 eager baseline (M1)
+
+```bash
+.venv/bin/python -m optbench.bench    # ~6 min; writes results/m1_fp32_baseline.md
+```
+
+| Workload | Variant | Batch | Median ms | p95 ms | p95/median | Run-to-run spread | Throughput (items/s) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| resnet18 | fp32 eager | 1 | 18.37 | 23.23 | 1.26 | 30.8% | 54.4 |
+| resnet18 | fp32 eager | 8 | 103.72 | 150.55 | 1.45 | 6.6% | 77.1 |
+| resnet18 | fp32 eager | 32 | 487.13 | 620.13 | 1.27 | 15.2% | 65.7 |
+| distilbert | fp32 eager | 1 | 44.43 | 59.27 | 1.33 | 37.3% | 22.5 |
+| distilbert | fp32 eager | 8 | 227.94 | 274.59 | 1.20 | 6.8% | 35.1 |
+| distilbert | fp32 eager | 32 | 1041.70 | 1193.16 | 1.15 | 10.0% | 30.7 |
+
+Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 4 logical CPUs; torch 2.15.0+cpu; threads=4, warm-up=10, timed iterations=50 x 3 repeats (interleaved). Run-to-run spread = (slowest - fastest) / fastest of the per-repeat medians.
+
+Larger batches barely raise throughput here (ResNet-18: 54 to 77 images/s),
+which suggests that with 4 threads even batch size 1 keeps the cores fairly busy.
+The run-to-run spread column is large: on this shared VM, differences of up to
+about a third between repeats of the *same* benchmark happen at batch size 1.
 
 ## Limitations
 
@@ -59,6 +83,9 @@ next to it.
   AVX-512 VNNI and AMX-INT8. Speedups, INT8 speedups especially, will be
   different on a laptop CPU. Other tenants on the physical host can add timing
   noise.
+- **Noisy timing.** The same benchmark repeated three times gave medians up to
+  37 % apart at batch size 1. Later comparisons interleave the variants in one
+  process, and differences inside that spread are not claimed as speedups.
 - **Imagenette overlaps ResNet-18's training data.** 3,791 of the 3,925
   Imagenette validation images use ImageNet *training*-set file names, so the
   pretrained model has probably seen them; only 134 come from the official

@@ -1,6 +1,6 @@
 PY ?= .venv/bin/python
 
-.PHONY: setup download smoke env test test-ci
+.PHONY: setup download smoke env test test-ci bench-baseline
 
 setup:  ## create .venv and install pinned dependencies
 	python3 -m venv .venv
@@ -19,6 +19,9 @@ env:  ## record hardware and versions in docs/environment.md
 
 test:  ## all tests (data tests are skipped if artifacts are missing)
 	$(PY) -m pytest -q
+
+bench-baseline:  ## M1: FP32 eager latency/throughput for both workloads
+	$(PY) -m optbench.bench
 
 test-ci:  ## correctness tests that need no downloads (what CI runs)
 	$(PY) -m pytest -q -m "not data"
