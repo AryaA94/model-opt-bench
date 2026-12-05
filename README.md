@@ -12,6 +12,20 @@ hardware.
 > kernel) is written and its logic is tested on CPU, but it has not been run
 > on a GPU, so there are no GPU numbers.
 
+## Headline results
+
+All on the 4-vCPU Xeon VM in [`docs/environment.md`](docs/environment.md),
+4 threads; each line is taken from a table in the Results section below.
+
+| What | Result |
+|---|---|
+| ResNet-18, static INT8 (PT2E) | 75 % smaller (46.8 to 11.8 MB); top-1 80.86 to 80.84 % (-0.03 points); 3.56x / 6.78x / 7.95x faster than compiled FP32 at batch 1 / 8 / 32, on AMX INT8 kernels |
+| DistilBERT, dynamic INT8 (torchao) | 48 % smaller (267.9 to 138.9 MB); accuracy 91.06 to 90.83 % (-0.23 points); 1.29x / 2.12x / 1.83x faster than FP32 eager |
+| `torch.compile` | ResNet-18 1.18x to 1.26x faster at batch 8 and 32; DistilBERT no measurable gain (85 to 87 % of its time is MKL matrix multiplies); no prediction changed |
+| Fused add + LayerNorm (C++) | 1.77x and 1.86x faster than unfused PyTorch at sizes larger than the L3 cache, matching the memory-traffic ratio; max difference 9.5e-7 |
+| Triton kernel on GPU | written and logic-tested on CPU; **not run on a GPU** |
+| Reproducibility | a second full `make bench` run gave identical accuracies and reproduced every headline within the spread shown in `results/m7_reproducibility.md` |
+
 ## Quickstart
 
 Linux or WSL2 (Ubuntu 24.04), Python 3.11+, `g++`, `make`:
@@ -58,11 +72,14 @@ fetches each file from a fixed revision and checks its size and SHA-256
 ## Repository layout
 
 ```
-src/optbench/   library code (download, workloads, envinfo, smoke, bench, accuracy,
-                affine quantizer, ptq, m3/m4 experiments)
+src/optbench/   library code: download, workloads, bench (harness), accuracy,
+                affine (hand-written quantizer), ptq, fused (+ csrc/ C++),
+                triton_add_layernorm, m3/m4/m5 experiments, readme, compare_runs
 tests/          pytest suite; tests marked `data` need `make download`
+notebooks/      M6 Colab notebook (Triton, GPU)
 docs/           environment record and methodology notes
-results/        generated result tables (raw JSON under results/raw/ is git-ignored)
+results/        generated tables (*.md) and raw measurements (raw/*.json);
+                results/rerun/ is a second full run used for M7
 .github/        CI: correctness tests only, no downloads or benchmarks
 ```
 
@@ -292,8 +309,8 @@ and the fused kernels Inductor generated in
   generated C++ kernels (for example
   `cpp_fused__native_batch_norm_legit_no_training_add_relu`), so their
   intermediate tensors are never written to memory and read back.
-- **DistilBERT gains nothing measurable** except 1.10x at batch size 1 with
-  freezing. 85 to 87 % of its time is in `aten::addmm` (the 38 linear layers),
+- **DistilBERT gains nothing reliable**: 1.10x at batch size 1 with freezing
+  in this run, but 1.05x and inside the noise in the second full run (M7). 85 to 87 % of its time is in `aten::addmm` (the 38 linear layers),
   which runs in MKL before and after compiling. Inductor does fuse the cheap
   operations, including `cpp_fused__unsafe_view_add_native_layer_norm`, the
   residual add + LayerNorm that M5 fuses by hand, but those cheap operations
@@ -409,6 +426,50 @@ What the numbers do **not** show:
   `at::parallel_for` was silently ignored and the kernel ran on one thread
   while PyTorch used four. A regression test now checks that four threads
   really execute the kernel.
+
+### Reproducibility (M7)
+
+```bash
+OPTBENCH_RESULTS=results/rerun make bench          # second full run (~50 min)
+.venv/bin/python -m optbench.compare_runs results results/rerun
+```
+
+After all milestones were done, `make bench` was run once more from start to
+finish into `results/rerun/` and compared with the tables above:
+
+<!-- table: m7_reproducibility -->
+| Experiment | Medians compared | New / old: median | Smallest | Largest | Within +/- 10 % | Within +/- 25 % |
+|---|---:|---:|---:|---:|---:|---:|
+| M1 FP32 baseline | 6 | 0.95 | 0.87 | 0.97 | 83 % | 100 % |
+| M3 quantization | 18 | 1.00 | 0.93 | 1.09 | 100 % | 100 % |
+| M4 torch.compile | 18 | 1.05 | 1.00 | 1.24 | 61 % | 100 % |
+| M5 fused operator | 20 | 1.00 | 0.69 | 1.21 | 75 % | 95 % |
+
+| Headline speedup | Old run | New run |
+|---|---|---|
+| ResNet-18 INT8 compiled vs FP32 compiled (bs 1, 8, 32) | 3.56x, 6.78x, 7.95x | 3.32x, 6.38x, 8.29x |
+| DistilBERT dynamic INT8 vs FP32 eager (bs 1, 8, 32) | 1.29x, 2.12x, 1.83x | 1.33x, 2.08x, 1.89x |
+| ResNet-18 compiled + freezing vs eager (bs 1, 8, 32) | 1.09x, 1.18x, 1.26x | 1.13x, 1.24x, 1.40x |
+| DistilBERT compiled + freezing vs eager (bs 1, 8, 32) | 1.10x, 1.04x, 1.03x | 1.05x, 1.03x, 1.03x |
+| Fused add+LayerNorm vs unfused (128 ... 131,072 rows) | 3.09x, 2.01x, 8.04x, 1.77x, 1.86x | 2.61x, 1.83x, 8.93x, 1.85x, 1.86x |
+
+| Deterministic result | Identical in both runs |
+|---|---|
+| M2 accuracy table | yes |
+| M3 accuracies and changed predictions | yes |
+| M4 changed predictions | yes |
+<!-- /table -->
+
+Accuracies and changed-prediction counts are identical, as they should be
+(they do not depend on timing). Latencies moved: most medians stayed within
+10 %, and all but one within 25 %. The exception (new / old = 0.69) is
+`torch.compile` of add + LayerNorm at 1,024 rows (0.44 ms, then 0.30 ms), a
+row whose run-to-run spread was already 69 % in the first run. Every headline
+speedup was reproduced with the same conclusion. The least stable ones are
+the `torch.compile` results: ResNet-18 went from 1.18x to 1.26x (first run) to
+1.24x to 1.40x (second), and DistilBERT's only measurable gain in the first
+run (1.10x at batch size 1 with freezing) was 1.05x and inside the noise in
+the second, so it should not be treated as a real gain.
 
 ### GPU kernel in Triton (M6, optional): not run
 
