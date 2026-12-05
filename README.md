@@ -8,8 +8,8 @@ measured on **one 4-core cloud virtual machine** (details in
 [`docs/environment.md`](docs/environment.md)), not on production or datacenter
 hardware.
 
-> Status: work in progress. Milestones 0 (setup) and 1 (benchmark harness) are
-> done; results sections are filled in as each milestone lands.
+> Status: work in progress. Milestones 0 (setup), 1 (benchmark harness) and 2
+> (accuracy baseline) are done; results sections are filled in as each milestone lands.
 
 ## Quickstart
 
@@ -76,6 +76,33 @@ Larger batches barely raise throughput here (ResNet-18: 54 to 77 images/s),
 which suggests that with 4 threads even batch size 1 keeps the cores fairly busy.
 The run-to-run spread column is large: on this shared VM, differences of up to
 about a third between repeats of the *same* benchmark happen at batch size 1.
+
+### FP32 accuracy baseline (M2)
+
+```bash
+.venv/bin/python -m optbench.accuracy    # ~1.5 min; writes results/m2_accuracy.md
+```
+
+| Model variant | Metric | Correct / total | Accuracy | 95 % CI (Wilson) |
+|---|---|---:|---:|---|
+| fp32 eager | ResNet-18 top-1, all 3,825 eval images | 3093 / 3825 | 80.86 % | 79.6 to 82.1 % |
+| fp32 eager | ResNet-18 top-1, eval images from official ImageNet val only | 93 / 129 | 72.09 % | 63.8 to 79.1 % |
+| fp32 eager | DistilBERT accuracy, all 872 SST-2 validation sentences | 794 / 872 | 91.06 % | 89.0 to 92.8 % |
+
+Checks against published numbers:
+
+- DistilBERT: 794 / 872 is exactly the accuracy the model card reports for
+  this model on SST-2 validation (0.9105504587155964, "verified" on the Hub).
+  `tests/test_accuracy.py` asserts it.
+- ResNet-18: torchvision reports 69.758 % top-1 on the full ImageNet
+  validation set. On the 129 evaluation images that come from that set, this
+  run gets 72.09 %, and the 95 % interval (63.8 to 79.1 %) contains 69.758 %.
+  On all 3,825 images it gets 80.86 %; the gap is what you would expect if the
+  model saw most of those images in training (see Limitations).
+
+These FP32 numbers are the reference for every later comparison. With 3,825
+images the interval is about +/- 1.3 points, so later accuracy changes are also
+compared prediction by prediction, not only as a percentage.
 
 ## Limitations
 
