@@ -1,6 +1,6 @@
 PY ?= .venv/bin/python
 
-.PHONY: setup download smoke env test test-ci bench bench-baseline accuracy quant compile fused help
+.PHONY: setup download smoke env test test-ci bench bench-baseline accuracy quant compile fused help readme
 
 help:  ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
@@ -22,6 +22,9 @@ env:  ## record hardware and versions in docs/environment.md
 
 test:  ## all tests (data tests are skipped if artifacts are missing)
 	$(PY) -m pytest -q
+
+readme:  ## copy result tables into README.md
+	$(PY) -m optbench.readme
 
 test-ci:  ## correctness tests that need no downloads (what CI runs)
 	$(PY) -m pytest -q -m "not data"

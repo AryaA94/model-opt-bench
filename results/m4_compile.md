@@ -1,6 +1,4 @@
-# M4: torch.compile vs eager (FP32)
-
-## ResNet-18
+#### ResNet-18
 
 | Variant | First-call time, all batch sizes (s) | Max abs logit diff vs eager | Max rel diff | Predictions changed vs eager | Median ms (bs 1) | Median ms (bs 8) | Median ms (bs 32) | Speedup (bs 1) | Speedup (bs 8) | Speedup (bs 32) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -20,7 +18,7 @@
 | compiled + freezing | 8 | 72.55 | 91.95 | 5.9 % | 110.3 |
 | compiled + freezing | 32 | 254.02 | 300.05 | 1.6 % | 126.0 |
 
-## DistilBERT
+#### DistilBERT
 
 | Variant | First-call time, all batch sizes (s) | Max abs logit diff vs eager | Max rel diff | Predictions changed vs eager | Median ms (bs 1) | Median ms (bs 8) | Median ms (bs 32) | Speedup (bs 1) | Speedup (bs 8) | Speedup (bs 32) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|

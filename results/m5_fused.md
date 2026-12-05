@@ -1,4 +1,4 @@
-### Numerical check (1024 x 768, float32)
+#### Numerical check (1024 x 768, float32)
 
 | Comparison | Max abs difference |
 |---|---:|
@@ -6,7 +6,7 @@
 | fused vs float64 reference | 8.00e-07 |
 | unfused PyTorch vs float64 reference | 7.97e-07 |
 
-### Speed
+#### Speed
 
 | Rows x 768 | MB per tensor | Unfused ms | Fused C++ ms | torch.compile ms | Fused vs unfused | torch.compile vs unfused | Fused vs torch.compile | Fused GB/s | Copy GB/s | Fused as % of copy |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -18,7 +18,7 @@
 
 Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 4 logical CPUs; torch 2.15.0+cpu; threads=4; warm-up=10, timed iterations=50 x 3 interleaved repeats. Speedup = ratio of medians; "(noise)" = inside the run-to-run spread. GB/s uses the minimum traffic: 3 tensors for add+LayerNorm, 2 for copy.
 
-#### Latency detail
+##### Latency detail
 
 | Variant | Rows | Median ms | p95 ms | Run-to-run spread |
 |---|---:|---:|---:|---:|

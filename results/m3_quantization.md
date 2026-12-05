@@ -1,4 +1,4 @@
-### ResNet-18, static INT8 (PT2E, X86InductorQuantizer, 100 calibration images)
+#### ResNet-18, static INT8 (PT2E, X86InductorQuantizer, 100 calibration images)
 
 | Variant | Size MB | Size vs FP32 | Accuracy | Change (points) | Predictions changed | Median ms (bs 1) | Median ms (bs 8) | Median ms (bs 32) | Throughput bs 32 (items/s) | Speedup (bs 1) | Speedup (bs 8) | Speedup (bs 32) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -11,7 +11,7 @@
 |---|---:|---:|---:|
 | int8 static, compiled vs fp32 compiled | 3.56x | 6.78x | 7.95x |
 
-### DistilBERT, dynamic INT8 on nn.Linear (torchao)
+#### DistilBERT, dynamic INT8 on nn.Linear (torchao)
 
 | Variant | Size MB | Size vs FP32 | Accuracy | Change (points) | Predictions changed | Median ms (bs 1) | Median ms (bs 8) | Median ms (bs 32) | Throughput bs 32 (items/s) | Speedup (bs 1) | Speedup (bs 8) | Speedup (bs 32) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -20,7 +20,7 @@
 
 Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 4 logical CPUs; torch 2.15.0+cpu; threads=4; warm-up=10, timed iterations=50 x 3 interleaved repeats per variant and batch size. Speedup = FP32 eager median / variant median; "(noise)" means the ratio is inside the run-to-run spread of one of the two rows. Accuracy: ResNet-18 top-1 on the 3,825 Imagenette eval images, DistilBERT on the 872 SST-2 validation sentences. Size: serialized state_dict.
 
-#### Latency detail
+##### Latency detail
 
 | Variant | Batch | Median ms | p95 ms | p95/median | Run-to-run spread | Throughput (items/s) |
 |---|---:|---:|---:|---:|---:|---:|

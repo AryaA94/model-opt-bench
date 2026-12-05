@@ -53,7 +53,7 @@ def _row(name, size, base_size, accuracy: acc.Accuracy, base_acc: acc.Accuracy,
 def summary_table(title: str, rows: list[dict], batch_sizes) -> str:
     bs_cols = " | ".join(f"Median ms (bs {b})" for b in batch_sizes)
     sp_cols = " | ".join(f"Speedup (bs {b})" for b in batch_sizes)
-    lines = [f"### {title}", "",
+    lines = [f"#### {title}", "",
              f"| Variant | Size MB | Size vs FP32 | Accuracy | Change (points) | Predictions changed | "
              f"{bs_cols} | Throughput bs {batch_sizes[-1]} (items/s) | {sp_cols} |",
              "|---|---:|---:|---:|---:|---:|" + "---:|" * (2 * len(batch_sizes) + 1)]
@@ -175,7 +175,7 @@ def render(data: dict) -> str:
         int8_vs_compiled_table(resnet, bs),
         summary_table("DistilBERT, dynamic INT8 on nn.Linear (torchao)", distil, bs),
         footer,
-        "#### Latency detail", "",
+        "##### Latency detail", "",
         latency_table(resnet + [r | {"variant": "DistilBERT " + r["variant"]} for r in distil]),
     ])
 

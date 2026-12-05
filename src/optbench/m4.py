@@ -183,10 +183,10 @@ def write_reports(results: list[dict], args) -> None:
               f"threads={args.threads}; warm-up={args.warmup}, timed iterations={args.iters} x "
               f"{args.repeats} interleaved repeats. Speedup = eager median / variant median; "
               f"\"(noise)\" = inside the run-to-run spread.\n")
-    out = ["# M4: torch.compile vs eager (FP32)", ""]
+    out = []
     for r in results:
         bs = args.batch_sizes
-        out += [f"## {r['name']}", "",
+        out += [f"#### {r['name']}", "",
                 "| Variant | First-call time, all batch sizes (s) | Max abs logit diff vs eager | "
                 "Max rel diff | Predictions changed vs eager | "
                 + " | ".join(f"Median ms (bs {b})" for b in bs) + " | "

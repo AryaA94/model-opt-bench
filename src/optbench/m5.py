@@ -101,17 +101,17 @@ def main() -> None:
             detail.append(f"| {n} | {s.batch_size} | {s.median_ms:.3f} | {s.p95_ms:.3f} | {s.spread_pct:.1f} % |")
     m = bench.machine_summary()
     md = "\n".join([
-        "### Numerical check (1024 x 768, float32)", "",
+        "#### Numerical check (1024 x 768, float32)", "",
         "| Comparison | Max abs difference |", "|---|---:|",
         f"| fused vs unfused PyTorch | {num['fused_vs_unfused']:.2e} |",
         f"| fused vs float64 reference | {num['fused_vs_fp64']:.2e} |",
         f"| unfused PyTorch vs float64 reference | {num['unfused_vs_fp64']:.2e} |", "",
-        "### Speed", "", *lines, "",
+        "#### Speed", "", *lines, "",
         f"Machine: {m['cpu']}, {m['logical_cpus']} logical CPUs; torch {m['torch']}; threads={args.threads}; "
         f"warm-up={args.warmup}, timed iterations={args.iters} x {args.repeats} interleaved repeats. "
         "Speedup = ratio of medians; \"(noise)\" = inside the run-to-run spread. GB/s uses the minimum "
         "traffic: 3 tensors for add+LayerNorm, 2 for copy.", "",
-        "#### Latency detail", "", *detail, ""])
+        "##### Latency detail", "", *detail, ""])
     RESULTS.mkdir(exist_ok=True)
     (RESULTS / "m5_fused.md").write_text(md)
     (RESULTS / "raw").mkdir(exist_ok=True)
