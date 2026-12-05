@@ -1,0 +1,124 @@
+[
+  {
+    "workload": "resnet18",
+    "variant": "fp32 eager",
+    "threads": 4,
+    "warmup": 10,
+    "iters": 50,
+    "repeats": 3,
+    "stats": [
+      {
+        "batch_size": 1,
+        "iters": 150,
+        "median_ms": 17.809779000000002,
+        "p95_ms": 24.58322005,
+        "mean_ms": 20.08487874,
+        "min_ms": 14.532617000000002,
+        "max_ms": 137.82698200000002,
+        "throughput": 56.14892806923657,
+        "repeat_medians_ms": [
+          15.818242000000003,
+          17.867307000000004,
+          20.179911
+        ]
+      },
+      {
+        "batch_size": 8,
+        "iters": 150,
+        "median_ms": 98.8456945,
+        "p95_ms": 138.5139477,
+        "mean_ms": 104.02893450666667,
+        "min_ms": 87.975908,
+        "max_ms": 180.664132,
+        "throughput": 80.93422824804979,
+        "repeat_medians_ms": [
+          95.47353550000001,
+          100.9950685,
+          99.35171600000001
+        ]
+      },
+      {
+        "batch_size": 32,
+        "iters": 150,
+        "median_ms": 474.10117950000006,
+        "p95_ms": 619.1311763499999,
+        "mean_ms": 499.05505668,
+        "min_ms": 408.010857,
+        "max_ms": 1487.942467,
+        "throughput": 67.49614087387015,
+        "repeat_medians_ms": [
+          455.6907345,
+          485.62051850000006,
+          498.95119700000004
+        ]
+      }
+    ],
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "logical_cpus": 4,
+      "torch": "2.15.0+cpu",
+      "python": "3.12.3"
+    }
+  },
+  {
+    "workload": "distilbert",
+    "variant": "fp32 eager",
+    "threads": 4,
+    "warmup": 10,
+    "iters": 50,
+    "repeats": 3,
+    "stats": [
+      {
+        "batch_size": 1,
+        "iters": 150,
+        "median_ms": 38.836892,
+        "p95_ms": 50.945240850000005,
+        "mean_ms": 40.56783816000001,
+        "min_ms": 33.538977,
+        "max_ms": 84.89497800000001,
+        "throughput": 25.748713362541988,
+        "repeat_medians_ms": [
+          39.5099225,
+          37.008151500000004,
+          39.018308000000005
+        ]
+      },
+      {
+        "batch_size": 8,
+        "iters": 150,
+        "median_ms": 217.5871485,
+        "p95_ms": 291.8445792999998,
+        "mean_ms": 227.45003558,
+        "min_ms": 195.71416000000002,
+        "max_ms": 382.138093,
+        "throughput": 36.76687734156321,
+        "repeat_medians_ms": [
+          222.16916800000004,
+          215.82225,
+          216.3166425
+        ]
+      },
+      {
+        "batch_size": 32,
+        "iters": 150,
+        "median_ms": 975.2275075000001,
+        "p95_ms": 1163.1493093499998,
+        "mean_ms": 994.5252027466665,
+        "min_ms": 861.992421,
+        "max_ms": 1301.076464,
+        "throughput": 32.812856234984736,
+        "repeat_medians_ms": [
+          944.073837,
+          984.0145135,
+          988.1600005
+        ]
+      }
+    ],
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "logical_cpus": 4,
+      "torch": "2.15.0+cpu",
+      "python": "3.12.3"
+    }
+  }
+]

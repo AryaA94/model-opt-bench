@@ -60,6 +60,54 @@ def _accuracies(raw: Path, results: Path) -> dict[str, object]:
     return acc
 
 
+def _headlines(raw: Path) -> dict[str, list[float]]:
+    """Key speedups (ratio of medians) per batch size / size, from raw JSON.
+    A headline whose variants are missing from a run is skipped."""
+    h: dict[str, list[float]] = {}
+    for part in (_m3_headlines, _m4_headlines, _m5_headlines):
+        try:
+            h.update(part(raw))
+        except (KeyError, StopIteration):
+            pass
+    return h
+
+
+def _m3_headlines(raw: Path) -> dict[str, list[float]]:
+    h: dict[str, list[float]] = {}
+    f = raw / "m3_quantization.json"
+    if f.exists():
+        d = json.loads(f.read_text())
+        rv = {r["variant"]: [s["median_ms"] for s in r["stats"]] for r in d["resnet18"]}
+        dv = {r["variant"]: [s["median_ms"] for s in r["stats"]] for r in d["distilbert"]}
+        h["ResNet-18 INT8 compiled vs FP32 compiled (bs 1, 8, 32)"] = [
+            a / b for a, b in zip(rv["fp32 compiled"], rv["int8 static, compiled"])]
+        h["DistilBERT dynamic INT8 vs FP32 eager (bs 1, 8, 32)"] = [
+            a / b for a, b in zip(dv["fp32 eager"], dv["int8 dynamic, eager"])]
+    return h
+
+
+def _m4_headlines(raw: Path) -> dict[str, list[float]]:
+    h: dict[str, list[float]] = {}
+    f = raw / "m4_compile.json"
+    if f.exists():
+        for r in json.loads(f.read_text()):
+            st = {v: [s["median_ms"] for s in x] for v, x in r["stats"].items()}
+            h[f"{r['name']} compiled + freezing vs eager (bs 1, 8, 32)"] = [
+                a / b for a, b in zip(st["eager"], st["compiled + freezing"])]
+    return h
+
+
+def _m5_headlines(raw: Path) -> dict[str, list[float]]:
+    h: dict[str, list[float]] = {}
+    f = raw / "m5_fused.json"
+    if f.exists():
+        st = {v: [s["median_ms"] for s in x] for v, x in json.loads(f.read_text())["stats"].items()}
+        u = next(k for k in st if k.startswith("unfused"))
+        fu = next(k for k in st if k.startswith("fused"))
+        h["Fused add+LayerNorm vs unfused (128 ... 131,072 rows)"] = [a / b for a, b in zip(st[u], st[fu])]
+    return h
+
+
 def compare(old: Path, new: Path) -> str:
     mo, mn = _medians(old / "raw"), _medians(new / "raw")
     lines = ["| Experiment | Medians compared | New / old: median | Smallest | Largest | "
@@ -71,6 +119,12 @@ def compare(old: Path, new: Path) -> str:
         r = np.array([mn[exp][k] / mo[exp][k] for k in keys])
         lines.append(f"| {exp} | {len(r)} | {np.median(r):.2f} | {r.min():.2f} | {r.max():.2f} | "
                      f"{np.mean(np.abs(r - 1) <= 0.10) * 100:.0f} % | {np.mean(np.abs(r - 1) <= 0.25) * 100:.0f} % |")
+    ho, hn = _headlines(old / "raw"), _headlines(new / "raw")
+    lines += ["", "| Headline speedup | Old run | New run |", "|---|---|---|"]
+    for k in ho:
+        if k in hn:
+            lines.append(f"| {k} | {', '.join(f'{x:.2f}x' for x in ho[k])} | "
+                         f"{', '.join(f'{x:.2f}x' for x in hn[k])} |")
     ao, an = _accuracies(old / "raw", old), _accuracies(new / "raw", new)
     lines += ["", "| Deterministic result | Identical in both runs |", "|---|---|"]
     for k in ao:
