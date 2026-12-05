@@ -1,6 +1,9 @@
 PY ?= .venv/bin/python
 
-.PHONY: setup download smoke env test test-ci bench-baseline accuracy quant
+.PHONY: setup download smoke env test test-ci bench bench-baseline accuracy quant compile fused help
+
+help:  ## list targets
+	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
 
 setup:  ## create .venv and install pinned dependencies
 	python3 -m venv .venv
@@ -20,15 +23,24 @@ env:  ## record hardware and versions in docs/environment.md
 test:  ## all tests (data tests are skipped if artifacts are missing)
 	$(PY) -m pytest -q
 
-bench-baseline:  ## M1: FP32 eager latency/throughput for both workloads
+test-ci:  ## correctness tests that need no downloads (what CI runs)
+	$(PY) -m pytest -q -m "not data"
+
+bench-baseline:  ## M1: FP32 eager latency/throughput (~6 min)
 	$(PY) -m optbench.bench
 
-accuracy:  ## M2: FP32 accuracy on the fixed eval sets
+accuracy:  ## M2: FP32 accuracy on the fixed eval sets (~2 min)
 	$(PY) -m optbench.accuracy
 
-quant:  ## M3: INT8 quantization table and kernel ISA check
+quant:  ## M3: INT8 quantization table and kernel ISA check (~16 min)
 	$(PY) -m optbench.m3
 	$(PY) -m optbench.isa_check
 
-test-ci:  ## correctness tests that need no downloads (what CI runs)
-	$(PY) -m pytest -q -m "not data"
+compile:  ## M4: torch.compile vs eager, profile, fusion report (~20 min)
+	$(PY) -m optbench.m4
+
+fused:  ## M5: fused add+LayerNorm C++ operator benchmark (~5 min)
+	$(PY) -m optbench.m5
+
+bench: env bench-baseline accuracy quant compile fused  ## regenerate every results table (~50 min)
+	@echo "All tables regenerated in results/ (machine record: docs/environment.md)"

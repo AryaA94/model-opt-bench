@@ -8,8 +8,8 @@ measured on **one 4-core cloud virtual machine** (details in
 [`docs/environment.md`](docs/environment.md)), not on production or datacenter
 hardware.
 
-> Status: work in progress. Milestones 0 to 3 (setup, benchmark harness, accuracy baseline,
-> INT8 quantization) are done; results sections are filled in as each milestone lands.
+> Status: work in progress. Milestones 0 to 5 are done (setup, benchmark harness, accuracy
+> baseline, INT8 quantization, torch.compile, fused C++ operator); results sections are filled in as each milestone lands.
 
 ## Quickstart
 
@@ -202,6 +202,186 @@ What the tables show, and what they do not:
   this run. That is why every comparison is made inside one interleaved run
   and numbers are never compared across tables.
 
+### torch.compile versus eager (M4)
+
+```bash
+.venv/bin/python -m optbench.m4    # ~20 min; writes results/m4_compile.md, m4_profile.md, m4_fusion.md
+```
+
+#### ResNet-18
+
+| Variant | First-call time, all batch sizes (s) | Max abs logit diff vs eager | Max rel diff | Predictions changed vs eager | Median ms (bs 1) | Median ms (bs 8) | Median ms (bs 32) | Speedup (bs 1) | Speedup (bs 8) | Speedup (bs 32) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| eager | 0.4 | 0.00e+00 | 0.00e+00 | 0 / 3825 | 15.88 | 85.55 | 320.69 | baseline | baseline | baseline |
+| compiled | 3.3 | 1.14e-05 | 4.60e-07 | 0 / 3825 | 14.99 | 71.33 | 257.91 | 1.06x (noise) | 1.20x | 1.24x |
+| compiled + freezing | 6.7 | 1.14e-05 | 4.60e-07 | 0 / 3825 | 14.59 | 72.55 | 254.02 | 1.09x | 1.18x | 1.26x |
+
+| Variant | Batch | Median ms | p95 ms | Run-to-run spread | Throughput (items/s) |
+|---|---:|---:|---:|---:|---:|
+| eager | 1 | 15.88 | 18.64 | 8.0 % | 63.0 |
+| eager | 8 | 85.55 | 114.35 | 1.6 % | 93.5 |
+| eager | 32 | 320.69 | 400.34 | 4.6 % | 99.8 |
+| compiled | 1 | 14.99 | 23.70 | 5.3 % | 66.7 |
+| compiled | 8 | 71.33 | 93.38 | 6.8 % | 112.1 |
+| compiled | 32 | 257.91 | 324.63 | 1.8 % | 124.1 |
+| compiled + freezing | 1 | 14.59 | 20.33 | 5.3 % | 68.5 |
+| compiled + freezing | 8 | 72.55 | 91.95 | 5.9 % | 110.3 |
+| compiled + freezing | 32 | 254.02 | 300.05 | 1.6 % | 126.0 |
+
+#### DistilBERT
+
+| Variant | First-call time, all batch sizes (s) | Max abs logit diff vs eager | Max rel diff | Predictions changed vs eager | Median ms (bs 1) | Median ms (bs 8) | Median ms (bs 32) | Speedup (bs 1) | Speedup (bs 8) | Speedup (bs 32) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| eager | 1.3 | 0.00e+00 | 0.00e+00 | 0 / 872 | 39.75 | 226.95 | 887.90 | baseline | baseline | baseline |
+| compiled | 3.9 | 1.05e-05 | 2.19e-06 | 0 / 872 | 37.27 | 222.43 | 885.16 | 1.07x (noise) | 1.02x (noise) | 1.00x (noise) |
+| compiled + freezing | 6.7 | 1.05e-05 | 2.19e-06 | 0 / 872 | 36.25 | 217.24 | 863.03 | 1.10x | 1.04x (noise) | 1.03x (noise) |
+
+| Variant | Batch | Median ms | p95 ms | Run-to-run spread | Throughput (items/s) |
+|---|---:|---:|---:|---:|---:|
+| eager | 1 | 39.75 | 54.36 | 3.9 % | 25.2 |
+| eager | 8 | 226.95 | 293.57 | 10.1 % | 35.2 |
+| eager | 32 | 887.90 | 1079.89 | 10.5 % | 36.0 |
+| compiled | 1 | 37.27 | 55.65 | 14.8 % | 26.8 |
+| compiled | 8 | 222.43 | 287.48 | 2.2 % | 36.0 |
+| compiled | 32 | 885.16 | 1114.66 | 15.7 % | 36.2 |
+| compiled + freezing | 1 | 36.25 | 49.99 | 8.4 % | 27.6 |
+| compiled + freezing | 8 | 217.24 | 307.55 | 11.3 % | 36.8 |
+| compiled + freezing | 32 | 863.03 | 1020.78 | 12.2 % | 37.1 |
+
+Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 4 logical CPUs; torch 2.15.0+cpu; threads=4; warm-up=10, timed iterations=50 x 3 interleaved repeats. Speedup = eager median / variant median; "(noise)" = inside the run-to-run spread.
+
+Top operators by time are in [`results/m4_profile.md`](results/m4_profile.md)
+and the fused kernels Inductor generated in
+[`results/m4_fusion.md`](results/m4_fusion.md) (full generated code:
+`results/raw/m4_code_*.py`, not committed). What they show:
+
+- **Numerics:** compiled logits differ from eager by at most 1.1e-5
+  (relative 2e-6 or less), the size of float32 reordering error, and no
+  prediction changed on either evaluation set.
+- **ResNet-18 gains 1.18x to 1.26x at batch sizes 8 and 32** (batch size 1:
+  within noise to 1.09x). 79 % of eager time is in oneDNN convolutions, which
+  compiling does not change; Inductor still calls them as library kernels (20
+  `extern_kernels.convolution` calls). The gain comes from the remaining
+  work: batch norm, ReLU, the residual add and pooling are fused into five
+  generated C++ kernels (for example
+  `cpp_fused__native_batch_norm_legit_no_training_add_relu`), so their
+  intermediate tensors are never written to memory and read back.
+- **DistilBERT gains nothing measurable** except 1.10x at batch size 1 with
+  freezing. 85 to 87 % of its time is in `aten::addmm` (the 38 linear layers),
+  which runs in MKL before and after compiling. Inductor does fuse the cheap
+  operations, including `cpp_fused__unsafe_view_add_native_layer_norm`, the
+  residual add + LayerNorm that M5 fuses by hand, but those cheap operations
+  were only about 4 % of eager time to begin with (GELU 1.8 %, add 0.9 %,
+  layer_norm 0.9 % in the profile).
+- Compiling costs time up front: 3.3 to 6.7 s of first-call time across the
+  three batch sizes here, paid again for every new input shape.
+
+**Operator fusion is a memory-traffic argument.** Each unfused elementwise
+operator reads its inputs from memory and writes its output back; the next
+operator reads that output again. Fusing them into one loop keeps the
+intermediate values in registers or cache, so only the first input and the
+last output touch main memory. The arithmetic is the same; the saving is
+bytes moved, which is what limits these cheap operations.
+
+### Fused add + LayerNorm C++ operator (M5)
+
+```bash
+.venv/bin/python -m optbench.m5    # ~5 min; writes results/m5_fused.md
+```
+
+[`src/optbench/csrc/fused_add_layernorm.cpp`](src/optbench/csrc/fused_add_layernorm.cpp)
+computes `LayerNorm(x + residual)`, the operation DistilBERT runs after every
+attention and feed-forward block, in one pass per row. Tolerance against
+unfused PyTorch: atol = rtol = 1e-5 in float32 (reasoning in
+[`tests/test_fused.py`](tests/test_fused.py)); measured difference 9.5e-7, and
+the fused and unfused results are equally close to a float64 reference.
+
+#### Numerical check (1024 x 768, float32)
+
+| Comparison | Max abs difference |
+|---|---:|
+| fused vs unfused PyTorch | 9.54e-07 |
+| fused vs float64 reference | 8.00e-07 |
+| unfused PyTorch vs float64 reference | 7.97e-07 |
+
+#### Speed
+
+| Rows x 768 | MB per tensor | Unfused ms | Fused C++ ms | torch.compile ms | Fused vs unfused | torch.compile vs unfused | Fused vs torch.compile | Fused GB/s | Copy GB/s | Fused as % of copy |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 128 | 0.4 | 0.052 | 0.017 | 0.048 | 3.09x | 1.07x (noise) | 2.89x | 70.7 | 74.3 | 95 % |
+| 1024 | 3.1 | 0.268 | 0.133 | 0.439 | 2.01x | 0.61x (noise) | 3.29x | 70.8 | 102.7 | 69 % |
+| 8192 | 25.2 | 11.079 | 1.377 | 2.360 | 8.04x | 4.69x | 1.71x | 54.8 | 72.9 | 75 % |
+| 65536 | 201.3 | 78.616 | 44.462 | 60.863 | 1.77x | 1.29x | 1.37x | 13.6 | 10.6 | 129 % |
+| 131072 | 402.7 | 161.863 | 86.982 | 118.798 | 1.86x | 1.36x | 1.37x | 13.9 | 10.8 | 128 % |
+
+Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 4 logical CPUs; torch 2.15.0+cpu; threads=4; warm-up=10, timed iterations=50 x 3 interleaved repeats. Speedup = ratio of medians; "(noise)" = inside the run-to-run spread. GB/s uses the minimum traffic: 3 tensors for add+LayerNorm, 2 for copy.
+
+##### Latency detail
+
+| Variant | Rows | Median ms | p95 ms | Run-to-run spread |
+|---|---:|---:|---:|---:|
+| unfused eager (add, then layer_norm) | 128 | 0.052 | 0.076 | 8.2 % |
+| unfused eager (add, then layer_norm) | 1024 | 0.268 | 0.590 | 36.2 % |
+| unfused eager (add, then layer_norm) | 8192 | 11.079 | 13.909 | 12.7 % |
+| unfused eager (add, then layer_norm) | 65536 | 78.616 | 99.319 | 10.3 % |
+| unfused eager (add, then layer_norm) | 131072 | 161.863 | 191.355 | 12.1 % |
+| fused C++ extension | 128 | 0.017 | 0.044 | 19.7 % |
+| fused C++ extension | 1024 | 0.133 | 0.245 | 36.8 % |
+| fused C++ extension | 8192 | 1.377 | 2.311 | 41.8 % |
+| fused C++ extension | 65536 | 44.462 | 54.017 | 12.3 % |
+| fused C++ extension | 131072 | 86.982 | 106.339 | 16.0 % |
+| torch.compile of unfused | 128 | 0.048 | 0.099 | 31.9 % |
+| torch.compile of unfused | 1024 | 0.439 | 0.832 | 162.2 % |
+| torch.compile of unfused | 8192 | 2.360 | 3.816 | 39.2 % |
+| torch.compile of unfused | 65536 | 60.863 | 74.779 | 4.3 % |
+| torch.compile of unfused | 131072 | 118.798 | 151.260 | 11.3 % |
+| copy (bandwidth reference) | 128 | 0.011 | 0.029 | 11.5 % |
+| copy (bandwidth reference) | 1024 | 0.061 | 0.242 | 292.7 % |
+| copy (bandwidth reference) | 8192 | 0.690 | 1.390 | 48.9 % |
+| copy (bandwidth reference) | 65536 | 38.117 | 47.225 | 8.9 % |
+| copy (bandwidth reference) | 131072 | 74.405 | 96.548 | 31.0 % |
+
+**Is it memory-bound or compute-bound?** Memory-bound, at least once the data
+does not fit in cache. Per element the kernel does about 9 floating-point
+operations (add, two reductions, normalise, scale, shift) and must move at
+least 12 bytes (read x and residual, write y), about 0.75 FLOP per byte. At
+131,072 rows that is about 10 GFLOP/s (9 x 100.7 M elements / 87 ms), while
+even a conservative compute limit for four cores at 2.1 GHz doing one 8-wide
+vector operation per cycle is 67 GFLOP/s. The measurements agree that memory,
+not arithmetic, is the limit:
+
+- At the two sizes larger than the 260 MiB L3 cache (65,536 and 131,072
+  rows), fused is 1.77x and 1.86x faster than unfused. Counting traffic:
+  unfused moves 5N floats (read 2N, write the sum, read it back, write y) and
+  fused moves 3N, a ratio of 1.67; counting the extra read a CPU does before
+  writing a cache line (write-allocate), it is 7N against 4N = 1.75. The
+  measured speedup matches the traffic ratio, as expected if traffic is what
+  limits it.
+- At those sizes the fused kernel moves 13.6 to 13.9 GB/s, the same order as
+  a plain tensor copy (10.6 to 10.8 GB/s; both low, probably because a 4-vCPU
+  VM gets a small share of the host's memory bandwidth). With the data in
+  cache (128 and 1,024 rows) the same kernel reaches about 70 GB/s.
+- Inductor's own fused kernel (`torch.compile`) is also faster than unfused,
+  but the hand-written one is 1.37x faster than it at the large sizes. Why was
+  not investigated (it may use a different reduction or threading strategy).
+
+What the numbers do **not** show:
+
+- The 8.04x at 8,192 rows is not a fusion effect: unfused is unusually slow
+  at that size (11.1 ms, about 5x what it takes per row at 1,024 rows) for
+  reasons not investigated here.
+- The "fused as % of copy" column exceeds 100 % at the largest sizes, so a
+  `clone()` is not a true bandwidth ceiling on this VM (allocation and
+  write-allocate costs differ between the two). Treat the column as a rough
+  comparison only.
+- **The first version was slower than unfused PyTorch** (0.65x at 1,024 and
+  65,536 rows; kept in
+  [`results/m5_fused_v1_single_thread.md`](results/m5_fused_v1_single_thread.md)).
+  It was compiled without `-fopenmp`, so the `#pragma omp parallel` inside
+  `at::parallel_for` was silently ignored and the kernel ran on one thread
+  while PyTorch used four. A regression test now checks that four threads
+  really execute the kernel.
+
 ## Limitations
 
 - **One machine, a VM.** All numbers come from a 4-core cloud VM whose CPU has
@@ -221,6 +401,11 @@ What the tables show, and what they do not:
 - **INT8 results are AMX-specific.** The large static-INT8 speedup depends on
   AMX-INT8 hardware (shown in `results/m3_isa.md`); it does not carry over to
   CPUs without it.
+- **One fused operator, float32, CPU only.** No backward pass, no half
+  precision, and it is not plugged into DistilBERT (where add + LayerNorm is
+  about 2 % of eager time, so whole-model gains would be small).
+- **Bandwidth ceiling is estimated, not published.** The VM does not report
+  its memory configuration; the copy benchmark is the only reference.
 - **Only two quantization recipes.** Default x86 quantizer settings and 100
   calibration images; no comparison of observers, calibration sizes or
   per-layer sensitivity.
