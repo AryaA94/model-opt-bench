@@ -8,8 +8,8 @@ measured on **one 4-core cloud virtual machine** (details in
 [`docs/environment.md`](docs/environment.md)), not on production or datacenter
 hardware.
 
-> Status: work in progress. Milestones 0 (setup), 1 (benchmark harness) and 2
-> (accuracy baseline) are done; results sections are filled in as each milestone lands.
+> Status: work in progress. Milestones 0 to 3 (setup, benchmark harness, accuracy baseline,
+> INT8 quantization) are done; results sections are filled in as each milestone lands.
 
 ## Quickstart
 
@@ -42,7 +42,8 @@ fetches each file from a fixed revision and checks its size and SHA-256
 ## Repository layout
 
 ```
-src/optbench/   library code (download, workloads, envinfo, smoke, bench)
+src/optbench/   library code (download, workloads, envinfo, smoke, bench, accuracy,
+                affine quantizer, ptq, m3/m4 experiments)
 tests/          pytest suite; tests marked `data` need `make download`
 docs/           environment record and methodology notes
 results/        generated result tables (raw JSON under results/raw/ is git-ignored)
@@ -104,6 +105,103 @@ These FP32 numbers are the reference for every later comparison. With 3,825
 images the interval is about +/- 1.3 points, so later accuracy changes are also
 compared prediction by prediction, not only as a percentage.
 
+### INT8 post-training quantization (M3)
+
+```bash
+.venv/bin/python -m optbench.m3          # ~15 min; writes results/m3_quantization.md
+.venv/bin/python -m optbench.isa_check   # ~1 min; writes results/m3_isa.md
+```
+
+The hand-written affine quantizer ([`src/optbench/affine.py`](src/optbench/affine.py))
+agrees bit for bit with PyTorch's reference ops, torchao's `quantize_affine`
+and the observers' scale and zero-point calculations, and reproduces exactly
+the INT8 weights PyTorch stores in the converted ResNet-18
+([`tests/test_affine.py`](tests/test_affine.py), [`tests/test_ptq.py`](tests/test_ptq.py)).
+
+### ResNet-18, static INT8 (PT2E, X86InductorQuantizer, 100 calibration images)
+
+| Variant | Size MB | Size vs FP32 | Accuracy | Change (points) | Predictions changed | Median ms (bs 1) | Median ms (bs 8) | Median ms (bs 32) | Throughput bs 32 (items/s) | Speedup (bs 1) | Speedup (bs 8) | Speedup (bs 32) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| fp32 eager | 46.8 | 100 % | 80.86 % | +0.00 | 0 / 3825 | 18.39 | 90.85 | 323.38 | 99.0 | baseline | baseline | baseline |
+| fp32 compiled | 46.8 | 100 % | 80.86 % | +0.00 | 0 / 3825 | 11.82 | 65.09 | 242.34 | 132.0 | 1.56x | 1.40x | 1.33x |
+| int8 static, eager (simulated INT8) | 11.8 | 25 % | 80.84 % | -0.03 | 67 / 3825 | 37.28 | 123.60 | 440.49 | 72.6 | 0.49x | 0.74x | 0.73x |
+| int8 static, compiled | 11.8 | 25 % | 80.84 % | -0.03 | 81 / 3825 | 3.32 | 9.59 | 30.50 | 1049.2 | 5.55x | 9.47x | 10.60x |
+
+| ResNet-18 comparison | Speedup (bs 1) | Speedup (bs 8) | Speedup (bs 32) |
+|---|---:|---:|---:|
+| int8 static, compiled vs fp32 compiled | 3.56x | 6.78x | 7.95x |
+
+### DistilBERT, dynamic INT8 on nn.Linear (torchao)
+
+| Variant | Size MB | Size vs FP32 | Accuracy | Change (points) | Predictions changed | Median ms (bs 1) | Median ms (bs 8) | Median ms (bs 32) | Throughput bs 32 (items/s) | Speedup (bs 1) | Speedup (bs 8) | Speedup (bs 32) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| fp32 eager | 267.9 | 100 % | 91.06 % | +0.00 | 0 / 872 | 39.33 | 220.85 | 868.29 | 36.9 | baseline | baseline | baseline |
+| int8 dynamic, eager | 138.9 | 52 % | 90.83 % | -0.23 | 4 / 872 | 30.46 | 104.35 | 473.56 | 67.6 | 1.29x | 2.12x | 1.83x |
+
+Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 4 logical CPUs; torch 2.15.0+cpu; threads=4; warm-up=10, timed iterations=50 x 3 interleaved repeats per variant and batch size. Speedup = FP32 eager median / variant median; "(noise)" means the ratio is inside the run-to-run spread of one of the two rows. Accuracy: ResNet-18 top-1 on the 3,825 Imagenette eval images, DistilBERT on the 872 SST-2 validation sentences. Size: serialized state_dict.
+
+#### Latency detail
+
+| Variant | Batch | Median ms | p95 ms | p95/median | Run-to-run spread | Throughput (items/s) |
+|---|---:|---:|---:|---:|---:|---:|
+| fp32 eager | 1 | 18.39 | 34.10 | 1.85 | 11.5 % | 54.4 |
+| fp32 eager | 8 | 90.85 | 117.01 | 1.29 | 11.0 % | 88.1 |
+| fp32 eager | 32 | 323.38 | 388.80 | 1.20 | 4.6 % | 99.0 |
+| fp32 compiled | 1 | 11.82 | 19.23 | 1.63 | 37.7 % | 84.6 |
+| fp32 compiled | 8 | 65.09 | 81.88 | 1.26 | 12.9 % | 122.9 |
+| fp32 compiled | 32 | 242.34 | 296.67 | 1.22 | 4.1 % | 132.0 |
+| int8 static, eager (simulated INT8) | 1 | 37.28 | 47.31 | 1.27 | 19.0 % | 26.8 |
+| int8 static, eager (simulated INT8) | 8 | 123.60 | 155.60 | 1.26 | 3.0 % | 64.7 |
+| int8 static, eager (simulated INT8) | 32 | 440.49 | 544.18 | 1.24 | 2.1 % | 72.6 |
+| int8 static, compiled | 1 | 3.32 | 5.34 | 1.61 | 12.3 % | 301.6 |
+| int8 static, compiled | 8 | 9.59 | 11.76 | 1.23 | 12.5 % | 833.8 |
+| int8 static, compiled | 32 | 30.50 | 44.00 | 1.44 | 21.5 % | 1049.2 |
+| DistilBERT fp32 eager | 1 | 39.33 | 48.35 | 1.23 | 9.6 % | 25.4 |
+| DistilBERT fp32 eager | 8 | 220.85 | 280.23 | 1.27 | 14.1 % | 36.2 |
+| DistilBERT fp32 eager | 32 | 868.29 | 1016.27 | 1.17 | 3.4 % | 36.9 |
+| DistilBERT int8 dynamic, eager | 1 | 30.46 | 38.73 | 1.27 | 24.0 % | 32.8 |
+| DistilBERT int8 dynamic, eager | 8 | 104.35 | 141.87 | 1.36 | 8.5 % | 76.7 |
+| DistilBERT int8 dynamic, eager | 32 | 473.56 | 569.88 | 1.20 | 8.3 % | 67.6 |
+
+Which kernels ran (`results/m3_isa.md`):
+
+| Model | oneDNN primitive | Implementation (kernel:ISA) | Calls in one forward pass |
+|---|---|---|---:|
+| int8 static, compiled | convolution | `brg_conv_fwd:avx10_1_512_amx` | 17 |
+| int8 static, compiled | convolution | `brgconv_1x1:avx10_1_512_amx` | 3 |
+| int8 static, compiled | matmul | `brg_matmul:avx10_1_512_amx` | 1 |
+| fp32 compiled | convolution | `brg_conv_fwd:avx512_core` | 17 |
+| fp32 compiled | convolution | `brgconv_1x1:avx512_core` | 3 |
+
+Batch size 8; logged with `ONEDNN_VERBOSE=1`.
+
+What the tables show, and what they do not:
+
+- **ResNet-18 static INT8** is 75 % smaller (46.8 to 11.8 MB) and loses 0.03
+  points of top-1 accuracy (80.86 to 80.84 %), well inside the +/- 1.3 point
+  sampling interval; 81 of 3,825 predictions changed, in both directions.
+- **The INT8 speed comes from the compiled path only.** Run as an exported
+  graph in eager mode, the INT8 model is *slower* than FP32 (0.49x to 0.74x):
+  it only simulates INT8 by quantizing and dequantizing around FP32 kernels.
+  With `torch.compile` and freezing, Inductor swaps those patterns for real
+  INT8 oneDNN kernels.
+- **Compared fairly** (INT8 compiled against FP32 compiled, so compiling is
+  not counted as quantizing), INT8 is 3.56x faster at batch size 1 and 7.95x
+  at batch size 32. That is larger than the 2 to 4x often quoted for INT8, and
+  the kernel log shows why: the INT8 convolutions run on this Xeon's **AMX**
+  matrix units (`avx10_1_512_amx`), which FP32 cannot use (`avx512_core`). On
+  a CPU without AMX (most laptops), the INT8 gain would be much smaller. This
+  speedup is a property of this CPU as much as of the method.
+- **DistilBERT dynamic INT8** shrinks the model to 52 % (embeddings stay FP32,
+  which is why it is not 25 %), loses 0.23 points (4 of 872 predictions
+  changed) and runs 1.29x to 2.12x faster in eager mode. The gain is smaller
+  at batch size 1, where less of the time is spent in the large matrix
+  multiplies that INT8 speeds up (a likely explanation, not measured here).
+- Medians differ from the M1 table for the same FP32 model (for example
+  323 ms here against 487 ms in M1 at batch size 32): the VM was faster during
+  this run. That is why every comparison is made inside one interleaved run
+  and numbers are never compared across tables.
+
 ## Limitations
 
 - **One machine, a VM.** All numbers come from a 4-core cloud VM whose CPU has
@@ -120,6 +218,12 @@ compared prediction by prediction, not only as a percentage.
   optimistic. It is used to measure accuracy *changes* between model variants,
   which is still valid, and accuracy on the 134 official-validation images is
   reported separately.
+- **INT8 results are AMX-specific.** The large static-INT8 speedup depends on
+  AMX-INT8 hardware (shown in `results/m3_isa.md`); it does not carry over to
+  CPUs without it.
+- **Only two quantization recipes.** Default x86 quantizer settings and 100
+  calibration images; no comparison of observers, calibration sizes or
+  per-layer sensitivity.
 - **Third-party dataset mirror.** The Imagenette file is a community mirror on
   Hugging Face, not the fast.ai original, and it was not compared byte for byte
   with the original archive. What is checked: it has 3,925 images, the

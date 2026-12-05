@@ -1,6 +1,6 @@
 PY ?= .venv/bin/python
 
-.PHONY: setup download smoke env test test-ci bench-baseline accuracy
+.PHONY: setup download smoke env test test-ci bench-baseline accuracy quant
 
 setup:  ## create .venv and install pinned dependencies
 	python3 -m venv .venv
@@ -25,6 +25,10 @@ bench-baseline:  ## M1: FP32 eager latency/throughput for both workloads
 
 accuracy:  ## M2: FP32 accuracy on the fixed eval sets
 	$(PY) -m optbench.accuracy
+
+quant:  ## M3: INT8 quantization table and kernel ISA check
+	$(PY) -m optbench.m3
+	$(PY) -m optbench.isa_check
 
 test-ci:  ## correctness tests that need no downloads (what CI runs)
 	$(PY) -m pytest -q -m "not data"
