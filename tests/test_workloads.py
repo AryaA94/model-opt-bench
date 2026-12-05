@@ -58,3 +58,13 @@ def test_sst2_and_distilbert_load():
     enc = tok(sentences[:2], padding=True, return_tensors="pt")
     with torch.inference_mode():
         assert model(**enc).logits.shape == (2, 2)
+
+
+@pytest.mark.data
+def test_benchmark_seq_len_covers_every_sst2_sentence():
+    from optbench.bench import TEXT_SEQ_LEN
+
+    sentences, _ = wl.load_sst2()
+    _, tok = wl.load_distilbert()
+    longest = max(len(ids) for ids in tok(sentences)["input_ids"])
+    assert longest <= TEXT_SEQ_LEN
