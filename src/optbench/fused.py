@@ -13,7 +13,10 @@ floating-point reordering (no ``-ffast-math``).
 
 from __future__ import annotations
 
+import os
+import sys
 from functools import lru_cache
+from pathlib import Path
 
 import torch
 
@@ -25,6 +28,14 @@ SOURCE = REPO_ROOT / "src" / "optbench" / "csrc" / "fused_add_layernorm.cpp"
 @lru_cache(maxsize=1)
 def load():
     from torch.utils.cpp_extension import load as _load
+
+    # torch looks for the ``ninja`` executable on PATH. pip installs it next
+    # to the interpreter (``.venv/bin``), which is not on PATH when the venv
+    # is used without being activated (``.venv/bin/python``, as the Makefile
+    # does), so put the interpreter's directory first.
+    bindir = str(Path(sys.executable).parent)
+    if bindir not in os.environ.get("PATH", "").split(os.pathsep):
+        os.environ["PATH"] = bindir + os.pathsep + os.environ.get("PATH", "")
 
     build = ARTIFACTS / "build" / "fused_add_layernorm"
     build.mkdir(parents=True, exist_ok=True)
