@@ -37,6 +37,9 @@ make download   # ~780 MB of models and data, every file SHA-256 verified
 make smoke      # one inference run per workload
 ```
 
+No Linux machine? It also runs in a GitHub Codespace (Code -> Codespaces ->
+Create codespace, then the same commands in its terminal).
+
 `make test` runs the unit tests; `make env` writes the hardware and version
 record to `docs/environment.md`.
 
