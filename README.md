@@ -1,5 +1,7 @@
 # model-opt-bench
 
+[![CI](https://github.com/AryaA94/model-opt-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/AryaA94/model-opt-bench/actions/workflows/ci.yml)
+
 Benchmarking and optimizing two small PyTorch models on a **CPU**: INT8
 post-training quantization, `torch.compile`, and a hand-written fused C++
 operator, each measured for speed *and* accuracy. This is a student portfolio
